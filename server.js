@@ -1,4 +1,3 @@
-
 const express = require("express");
 const cors = require("cors");
 const multer = require("multer");
@@ -16,8 +15,6 @@ const firebaseAdmin = require("firebase-admin");
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Firebase Admin verifies ThoVid accounts and stores live-session metadata.
-// Set FIREBASE_SERVICE_ACCOUNT_JSON and FIREBASE_DATABASE_URL in Render.
 let firebaseAdminReady = false;
 try {
     if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON && process.env.FIREBASE_DATABASE_URL) {
@@ -56,21 +53,18 @@ fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 app.disable("x-powered-by");
 
-app.use(cors({
-    origin: true,
+// CORS: supports localhost, hosted HTTPS pages, and local files (Origin: null).
+// This API uses bearer tokens, not cookies, so wildcard origin is valid.
+const liveCors = cors({
+    origin: "*",
     methods: ["GET", "HEAD", "POST", "DELETE", "OPTIONS"],
-    allowedHeaders: [
-        "Content-Type",
-        "Range",
-        "Authorization"
-    ],
-    exposedHeaders: [
-        "Content-Length",
-        "Content-Range",
-        "Accept-Ranges",
-        "Content-Type"
-    ]
-}));
+    allowedHeaders: ["Content-Type", "Range", "Authorization"],
+    exposedHeaders: ["Content-Length", "Content-Range", "Accept-Ranges", "Content-Type"],
+    optionsSuccessStatus: 204,
+    maxAge: 86400
+});
+app.use(liveCors);
+app.options(/.*/, liveCors);
 
 app.use(express.json({ limit: "1mb" }));
 
@@ -361,12 +355,11 @@ async function createOrFindVideoFolder(videoName, uploadId) {
                 thovidUploadId: uploadId
             }
         },
-        fields: "id,name"
+        fields: "id"
     });
 
     return folder.data.id;
 }
-
 async function findExistingUpload(uploadId) {
     const matches = await findByAppProperty(
         "thovidUploadId",
@@ -424,7 +417,9 @@ app.get("/health", (req, res) => {
         uptimeSeconds: Math.round(process.uptime()),
         memoryBytes: process.memoryUsage().rss,
         activeUploads,
-        playbackQuality: "original"
+        playbackQuality: "original",
+        liveStreamingEnabled: firebaseAdminReady,
+        cors: "enabled"
     });
 });
 
@@ -772,7 +767,6 @@ app.delete("/delete/:fileId", async (req, res) => {
         });
     }
 });
-
 app.get(
     ["/thumbnail/:fileId", "/thumbnail/:fileId/"],
     async (req, res) => {
@@ -1077,7 +1071,6 @@ app.post("/live/end/:streamId", async (req, res) => {
         res.status(401).json({success:false,error:error.message || "Could not end stream."});
     }
 });
-
 const server = http.createServer(app);
 const wss = new WebSocket.Server({ noServer:true, maxPayload: 1024 * 1024 });
 
